@@ -1,13 +1,19 @@
 [project]
 name = "agent-project"
 version = "0.1.0"
-description = "Add your description here"
+description = "Resume-grounded AI career assistant with streaming chat and job matching"
 readme = "README.md"
 authors = [
     { name = "Sayyed Faraz Ali", email = "farazalisayyed2728@gmail.com" }
 ]
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "fastapi>=0.110,<1",
+    "uvicorn[standard]>=0.29,<1",
+    "groq>=0.11,<1",
+    "python-dotenv>=1,<2",
+    "pydantic>=2.7,<3",
+]
 
 [project.scripts]
 agent-project = "agent_project:main"

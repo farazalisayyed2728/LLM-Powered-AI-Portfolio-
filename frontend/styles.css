@@ -745,6 +745,29 @@ kbd {
   min-height: 32px;
 }
 
+.mode-switch {
+  display: flex;
+  gap: 7px;
+  padding: 0 0 10px;
+}
+
+.mode-button {
+  padding: 7px 10px;
+  border: 1px solid #e8e7ef;
+  border-radius: 8px;
+  color: #777987;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+}
+
+.mode-button.active {
+  border-color: #d8d5fa;
+  color: #5952b7;
+  background: #f7f6ff;
+}
+
 .composer-hint {
   display: flex;
   align-items: center;
@@ -765,6 +788,22 @@ kbd {
 .char-count {
   color: #b0b1bc;
   font-size: 9px;
+}
+
+.answer-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.answer-source {
+  padding: 4px 8px;
+  border: 1px solid #e8e7ef;
+  border-radius: 999px;
+  color: #777987;
+  background: #fff;
+  font-size: 10px;
 }
 
 .send-button {

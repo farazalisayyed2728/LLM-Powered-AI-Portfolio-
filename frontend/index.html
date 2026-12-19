@@ -45,8 +45,8 @@
               <svg viewBox="0 0 24 24"><path d="M7 3.75h7l4 4v12.5H7a2 2 0 0 1-2-2v-12.5a2 2 0 0 1 2-2Z" /><path d="M14 3.75v4h4M8.5 12h7M8.5 15.5h7" /></svg>
             </span>
             <span class="resume-copy">
-              <strong>Resume connected</strong>
-              <span>Faraz Ali · PDF</span>
+              <strong>Profile connected</strong>
+              <span>Faraz Ali · JSON profile</span>
             </span>
             <span class="status-dot" title="Connected"></span>
           </div>
@@ -86,12 +86,16 @@
 
         <footer class="composer-area">
           <form class="composer" id="chat-form">
+            <div class="mode-switch" role="group" aria-label="Assistant mode">
+              <button class="mode-button active" id="chat-mode" type="button" aria-pressed="true">Ask about Faraz</button>
+              <button class="mode-button" id="match-mode" type="button" aria-pressed="false">Match a job description</button>
+            </div>
             <label class="sr-only" for="question">Message Faraz AI</label>
             <textarea
               id="question"
               name="question"
               rows="1"
-              maxlength="2000"
+              maxlength="1000"
               placeholder="Ask anything about Faraz..."
               autocomplete="off"
               required
@@ -99,7 +103,7 @@
             <div class="composer-toolbar">
               <div class="composer-hint">
                 <span class="sparkle-small" aria-hidden="true">✦</span>
-                Answers are based on the resume
+                <span id="composer-hint-text">Answers are based on the resume</span>
               </div>
               <div class="composer-actions">
                 <span class="char-count" id="char-count">0 / 2000</span>

@@ -1,0 +1,12 @@
+.git
+.venv
+venv
+env
+.env
+**/__pycache__
+**/*.py[cod]
+backend/chats.sqlite3*
+frontend
+tests
+evals
+scripts

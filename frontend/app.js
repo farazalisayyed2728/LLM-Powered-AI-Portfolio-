@@ -1,4 +1,4 @@
-const CHAT_ENDPOINT = "http://127.0.0.1:8000/chat";
+const API_BASE = "http://127.0.0.1:8000";
 const messagesElement = document.querySelector("#messages");
 const historyElement = document.querySelector("#chat-history");
 const form = document.querySelector("#chat-form");
@@ -8,6 +8,10 @@ const charCount = document.querySelector("#char-count");
 const topbarCurrent = document.querySelector("#topbar-current");
 const sidebar = document.querySelector("#sidebar");
 const backdrop = document.querySelector("#sidebar-backdrop");
+const chatModeButton = document.querySelector("#chat-mode");
+const matchModeButton = document.querySelector("#match-mode");
+const composerHint = document.querySelector("#composer-hint-text");
+const CHAT_IDS_STORAGE_KEY = "faraz-ai-chat-ids";
 
 const suggestions = [
   {
@@ -35,10 +39,12 @@ const suggestions = [
 let chats = [createChat()];
 let activeChatId = chats[0].id;
 let isSending = false;
+let isJobMatchMode = false;
+let hasInteracted = false;
 
 function createChat() {
   return {
-    id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    id: crypto.randomUUID(),
     title: "New conversation",
     messages: []
   };
@@ -46,6 +52,10 @@ function createChat() {
 
 function activeChat() {
   return chats.find((chat) => chat.id === activeChatId);
+}
+
+function persistChatIds() {
+  localStorage.setItem(CHAT_IDS_STORAGE_KEY, JSON.stringify(chats.slice(-25).map((chat) => chat.id)));
 }
 
 function renderHistory() {
@@ -58,6 +68,7 @@ function renderHistory() {
     item.textContent = chat.title;
     item.title = chat.title;
     item.addEventListener("click", () => {
+      hasInteracted = true;
       activeChatId = chat.id;
       render();
       closeSidebar();
@@ -198,7 +209,9 @@ function renderMessage(message) {
   const name = document.createElement("strong");
   name.textContent = "Faraz AI";
   const timestamp = document.createElement("span");
-  timestamp.textContent = "Just now";
+  timestamp.textContent = message.confidence
+    ? `Source coverage: ${message.confidence}`
+    : "Just now";
   heading.append(name, timestamp);
 
   const content = document.createElement("div");
@@ -209,6 +222,17 @@ function renderMessage(message) {
     renderAssistantText(content, message.content);
   }
   contentWrap.append(heading, content);
+  if (message.sources?.length) {
+    const sources = document.createElement("div");
+    sources.className = "answer-sources";
+    for (const source of message.sources) {
+      const citation = document.createElement("span");
+      citation.className = "answer-source";
+      citation.textContent = source.label;
+      sources.append(citation);
+    }
+    contentWrap.append(sources);
+  }
   row.append(contentWrap);
   return row;
 }
@@ -265,7 +289,7 @@ function renderTyping() {
   const name = document.createElement("strong");
   name.textContent = "Faraz AI";
   const status = document.createElement("span");
-  status.textContent = "Reading resume and thinking";
+  status.textContent = "Checking profile and thinking";
   heading.append(name, status);
 
   const dots = document.createElement("div");
@@ -296,10 +320,29 @@ function render() {
 
 function updateComposer() {
   const length = textarea.value.length;
-  charCount.textContent = `${length} / 2000`;
+  const maximum = isJobMatchMode ? 10000 : 1000;
+  charCount.textContent = `${length} / ${maximum}`;
   sendButton.disabled = length === 0 || !textarea.value.trim() || isSending;
   textarea.style.height = "auto";
   textarea.style.height = `${Math.min(textarea.scrollHeight, 160)}px`;
+}
+
+function setMode(jobMatch) {
+  isJobMatchMode = jobMatch;
+  const maximum = isJobMatchMode ? 10000 : 1000;
+  textarea.maxLength = maximum;
+  if (textarea.value.length > maximum) textarea.value = textarea.value.slice(0, maximum);
+  textarea.placeholder = isJobMatchMode
+    ? "Paste a job description to see matching skills, gaps, and relevant projects..."
+    : "Ask anything about Faraz...";
+  composerHint.textContent = isJobMatchMode
+    ? "Job-fit analysis uses only verified profile information"
+    : "Answers are based on the resume";
+  chatModeButton.classList.toggle("active", !isJobMatchMode);
+  chatModeButton.setAttribute("aria-pressed", String(!isJobMatchMode));
+  matchModeButton.classList.toggle("active", isJobMatchMode);
+  matchModeButton.setAttribute("aria-pressed", String(isJobMatchMode));
+  updateComposer();
 }
 
 function closeSidebar() {
@@ -316,38 +359,109 @@ function addMessage(chat, message) {
   }
 }
 
+function formatMatchResult(result) {
+  const sections = [
+    `**Assessment**\n${result.summary}`,
+    `**Matching skills**\n${result.matching_skills.length ? result.matching_skills.map((item) => `- ${item}`).join("\n") : "- No confirmed matches identified."}`,
+    `**Gaps or unknowns**\n${result.gaps.length ? result.gaps.map((item) => `- ${item}`).join("\n") : "- No specific gaps identified."}`,
+    `**Relevant projects**\n${result.relevant_projects.length ? result.relevant_projects.map((item) => `- ${item}`).join("\n") : "- No directly relevant projects identified."}`
+  ];
+  return sections.join("\n\n");
+}
+
+async function consumeEventStream(response, chat) {
+  if (!response.body) throw new Error("The browser could not read the streaming response.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let metadata = null;
+  const message = { role: "assistant", content: "", sources: [] };
+  chat.messages.push(message);
+
+  function processEvent(block) {
+    let eventName = "message";
+    const dataLines = [];
+    for (const line of block.split(/\r?\n/)) {
+      if (line.startsWith("event:")) eventName = line.slice(6).trim();
+      if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+    }
+    if (!dataLines.length) return;
+    const dataText = dataLines.join("\n");
+    if (eventName === "error") throw new Error(JSON.parse(dataText).error || "The AI service failed.");
+    if (eventName === "metadata") {
+      metadata = JSON.parse(dataText);
+      message.content = metadata.answer;
+      message.sources = metadata.sources || [];
+      message.confidence = metadata.confidence;
+      return;
+    }
+    if (eventName === "message") {
+      const data = JSON.parse(dataText);
+      if (typeof data.token === "string") message.content += data.token;
+    }
+  }
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = blocks.pop();
+      for (const block of blocks) processEvent(block);
+      if (done) break;
+      render();
+    }
+    if (!metadata) throw new Error("The server ended the stream before sending its final response.");
+  } catch (error) {
+    if (chat.messages.at(-1) === message) chat.messages.pop();
+    throw error;
+  }
+}
+
 async function sendMessage(question) {
   const chat = activeChat();
   if (!chat || isSending || !question.trim()) return;
 
-  addMessage(chat, { role: "user", content: question.trim() });
+  hasInteracted = true;
+  const trimmedQuestion = question.trim();
+  addMessage(chat, { role: "user", content: trimmedQuestion });
+  persistChatIds();
   textarea.value = "";
   isSending = true;
   updateComposer();
   render();
 
   try {
-    const response = await fetch(CHAT_ENDPOINT, {
+    if (isJobMatchMode) {
+      const response = await fetch(`${API_BASE}/match`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_description: trimmedQuestion, conversation_id: chat.id })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        const detail = data.detail || `The server returned HTTP ${response.status}.`;
+        throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+      }
+      addMessage(chat, {
+        role: "assistant",
+        content: formatMatchResult(data),
+        sources: data.sources || [],
+        confidence: data.confidence
+      });
+    } else {
+      const response = await fetch(`${API_BASE}/chat/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question: question.trim() })
-    });
-    const responseText = await response.text();
-    let data;
-    try {
-      data = responseText ? JSON.parse(responseText) : {};
-    } catch {
-      data = { detail: responseText };
+        body: JSON.stringify({ question: trimmedQuestion, conversation_id: chat.id })
+      });
+      if (!response.ok) {
+        const data = await response.json();
+        const detail = data.detail || `The server returned HTTP ${response.status}.`;
+        throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+      }
+      await consumeEventStream(response, chat);
     }
-
-    if (!response.ok) {
-      const detail = data.detail || data.message || `The server returned HTTP ${response.status}.`;
-      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
-    }
-    if (typeof data.answer !== "string" || !data.answer.trim()) {
-      throw new Error("The server response did not include an answer.");
-    }
-    addMessage(chat, { role: "assistant", content: data.answer });
   } catch (error) {
     const detail = error instanceof TypeError
       ? "Could not connect to the backend. Make sure FastAPI is running at http://127.0.0.1:8000."
@@ -355,13 +469,53 @@ async function sendMessage(question) {
     addMessage(chat, {
       role: "assistant",
       content: `I couldn't get an answer. ${detail}`,
-      error: true
+      error: true,
+      sources: []
     });
   } finally {
     isSending = false;
     updateComposer();
     render();
     textarea.focus();
+  }
+
+}
+
+async function loadSavedChats() {
+  try {
+    const savedIds = JSON.parse(localStorage.getItem(CHAT_IDS_STORAGE_KEY) || "[]");
+    if (!Array.isArray(savedIds) || !savedIds.length) return;
+    const query = new URLSearchParams();
+    for (const id of savedIds.slice(-25)) {
+      if (typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+        query.append("ids", id);
+      }
+    }
+    if (!query.size) return;
+    const response = await fetch(`${API_BASE}/chats?${query}`);
+    if (!response.ok) throw new Error(`Chat history request failed with HTTP ${response.status}.`);
+    const savedChats = await response.json();
+    if (!savedChats.length) return;
+    const restoredChats = savedChats.map((chat) => ({
+      id: chat.id,
+      title: chat.title,
+      messages: chat.messages.map((message) => ({
+        role: message.role,
+        content: message.content,
+        sources: message.sources || []
+      }))
+    }));
+    if (hasInteracted) {
+      const restoredIds = new Set(restoredChats.map((chat) => chat.id));
+      chats = [...restoredChats, ...chats.filter((chat) => !restoredIds.has(chat.id))];
+    } else {
+      chats = restoredChats;
+      activeChatId = chats[0].id;
+    }
+    persistChatIds();
+    render();
+  } catch (error) {
+    console.warn("Could not restore saved conversations:", error);
   }
 }
 
@@ -379,9 +533,12 @@ textarea.addEventListener("keydown", (event) => {
 });
 
 document.querySelector("#new-chat").addEventListener("click", () => {
+  hasInteracted = true;
   const chat = createChat();
   chats.push(chat);
+  chats = chats.slice(-25);
   activeChatId = chat.id;
+  persistChatIds();
   render();
   closeSidebar();
   textarea.focus();
@@ -393,6 +550,8 @@ document.querySelector("#menu-button").addEventListener("click", () => {
 });
 document.querySelector("#sidebar-close").addEventListener("click", closeSidebar);
 backdrop.addEventListener("click", closeSidebar);
+chatModeButton.addEventListener("click", () => setMode(false));
+matchModeButton.addEventListener("click", () => setMode(true));
 
 document.querySelector("#share-button").addEventListener("click", async (event) => {
   const button = event.currentTarget;
@@ -431,3 +590,4 @@ document.addEventListener("keydown", (event) => {
 
 render();
 updateComposer();
+loadSavedChats();

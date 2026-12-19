@@ -12,6 +12,9 @@ env/
 db.sqlite3
 *.log
 media/
+backend/chats.sqlite3
+backend/chats.sqlite3-shm
+backend/chats.sqlite3-wal
 
 # Environment Variables
 .env
