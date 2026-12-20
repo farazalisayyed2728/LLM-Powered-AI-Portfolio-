@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -114,6 +114,21 @@ class BackendTests(unittest.TestCase):
                 client.get(f"/chats?ids={uuid4()}").json(),
                 [],
             )
+
+    def test_root_serves_frontend_assets(self):
+        with TestClient(main.app) as client:
+            page = client.get("/")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn("Faraz AI", page.text)
+            self.assertEqual(client.get("/styles.css").status_code, 200)
+
+    def test_postgres_mode_uses_postgres_placeholders(self):
+        connection = Mock()
+        with patch.object(main, "DATABASE_URL", "postgresql://example/db"):
+            main._execute(connection, "SELECT * FROM messages WHERE id = ?", (1,))
+        connection.execute.assert_called_once_with(
+            "SELECT * FROM messages WHERE id = %s", (1,)
+        )
 
     def test_chat_stream_returns_answer_and_persists_conversation(self):
         conversation_id = uuid4()

@@ -1,4 +1,15 @@
-const API_BASE = "http://127.0.0.1:8000";
+const configuredApiBase =
+  typeof window.FARAZ_AI_API_BASE === "string"
+    ? window.FARAZ_AI_API_BASE.trim().replace(/\/+$/, "")
+    : "";
+const isLocalStaticFrontend =
+  ["localhost", "127.0.0.1"].includes(window.location.hostname)
+  && window.location.port !== "8000";
+const API_BASE =
+  configuredApiBase ||
+  (isLocalStaticFrontend
+    ? "http://127.0.0.1:8000"
+    : window.location.origin);
 const messagesElement = document.querySelector("#messages");
 const historyElement = document.querySelector("#chat-history");
 const form = document.querySelector("#chat-form");
